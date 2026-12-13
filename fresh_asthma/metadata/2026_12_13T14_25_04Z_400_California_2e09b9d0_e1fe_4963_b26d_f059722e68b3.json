@@ -1,0 +1,20 @@
+{
+  "runID": "2e09b9d0-e1fe-4963-b26d-f059722e68b3",
+  "seed": 778,
+  "clinicianSeed": 1797171904550,
+  "referenceTime": "20261213",
+  "endTime": "20261213",
+  "version": "cb6fd94\n",
+  "patientCount": 400,
+  "providerCount": 8355,
+  "payerCount": 8,
+  "javaVersion": "25.0.5",
+  "generate.thread_pool_size": -1,
+  "generatorThreads": 4,
+  "runStartTime": "2026-12-13T14:25:04Z",
+  "runTimeInSeconds": 77,
+  "exporter.years_of_history": "0",
+  "age": "18-75",
+  "state": "California",
+  "modules": "asthma_batch"
+}

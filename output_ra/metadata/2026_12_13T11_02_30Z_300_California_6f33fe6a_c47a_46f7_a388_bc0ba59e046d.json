@@ -1,0 +1,19 @@
+{
+  "runID": "6f33fe6a-c47a-46f7-a388-bc0ba59e046d",
+  "seed": 12345,
+  "clinicianSeed": 1797159750052,
+  "referenceTime": "20261213",
+  "endTime": "20261213",
+  "version": "cb6fd94\n",
+  "patientCount": 300,
+  "providerCount": 8355,
+  "payerCount": 8,
+  "javaVersion": "25.0.5",
+  "generate.thread_pool_size": -1,
+  "generatorThreads": 4,
+  "runStartTime": "2026-12-13T11:02:30Z",
+  "runTimeInSeconds": 70,
+  "exporter.years_of_history": "0",
+  "state": "California",
+  "modules": "rheumatoid_arthritis"
+}

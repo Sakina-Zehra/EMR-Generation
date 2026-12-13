@@ -1,0 +1,4330 @@
+{
+  "name": "Asthma batch escalation (Dupixent combination / no ACT-FEV1 / brand+generic names)",
+  "specialty": "PULMONARY DISEASE",
+  "remarks": [
+    "ASTHMA PRIOR-AUTH ADD-ON (v1). Called once from asthma.json (Maintaining_Asthma -> Escalation_Trigger).",
+    "Generates chart evidence only; met / not met is decided by the matcher.",
+    "Phase A  step-up visit: ACT, spirometry, stop old ICS (reason ineffective), Advair 500/50 BID (+/- montelukast).",
+    "         Then exacerbations over 6-12 months: urgent-care steroid burst, ED steroid burst, +/- 3-day admission.",
+    "Phase B  candidacy visit (allergist for Xolair, pulmonologist for Tezspire): weight, ACT, FEV1 % predicted,",
+    "         FEV1/FVC, pre/post bronchodilator FEV1, eosinophils, total IgE, prick test + specific IgE (allergic),",
+    "         severity-coded diagnosis, payer-based route, standing order, first dose.",
+    "Phase C  52 weeks: clinic dose visits (medical benefit) or self-injection (pharmacy benefit, only the",
+    "         prescription), response checks at weeks 16 and 52, ICS/LABA continued.",
+    "Every visit is opened through pulmonology/asthma_visit_*.json so the clinician has the right specialty.",
+    "NEEDS: RA-PA Java edits 1-5 plus ASTHMA-PA EDIT A (specialty codes) and EDIT B (payer_name attribute).",
+    "SOURCES: Xolair and Tezspire FDA labels (dose table, self-injection rules); ACT LOINC 82668-5 / 82672-7;",
+    "LOINC spirometry codes; NUCC 207K00000X / 207RP1001X; RxNorm codes in each state.",
+    "--- EXTRA BATCH COPY: Scenario_Dice replaced; Nucala -> Dupixent; new scenarios no_fev1 and names ---"
+  ],
+  "gmf_version": 1,
+  "states": {
+    "Initial": {
+      "type": "Initial",
+      "direct_transition": "Mark_Lifelong"
+    },
+    "Mark_Lifelong": {
+      "type": "SetAttribute",
+      "attribute": "asthma_type",
+      "value": "lifelong",
+      "direct_transition": "Mark_Escalated"
+    },
+    "Mark_Escalated": {
+      "type": "SetAttribute",
+      "attribute": "asthma_escalated",
+      "value": true,
+      "direct_transition": "Scenario_Dice"
+    },
+    "Scenario_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "TEST SCENARIO for the prior-auth matcher (data-generation setting, not epidemiology). One defect each:",
+        " pass                      86%",
+        " ige_out_of_range           2%  Xolair: baseline total IgE < 30 IU/mL",
+        " no_allergen_test           2%  Xolair: no skin prick test and no allergen-specific IgE",
+        " ics_not_high_dose          2%  Advair 250/50 (fluticasone 500 mcg/day) instead of 500/50 (1000 mcg/day)",
+        " no_exacerbations           2%  no steroid bursts / ED / urgent care / hospital in the year before",
+        " concurrent_biologic        2%  an active Nucala (mepolizumab) order when the new biologic starts",
+        " poor_response              2%  ACT stays < 20, FEV1 flat, 2 steroid bursts while on the biologic",
+        " non_specialist_prescriber  2%  biologic ordered at a general-practice visit",
+        "Saved in attribute asthma_pa_test_scenario (internal only - not exported)."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.15,
+          "transition": "Scenario_pass"
+        },
+        {
+          "distribution": 0.35,
+          "transition": "Scenario_concurrent_biologic"
+        },
+        {
+          "distribution": 0.25,
+          "transition": "Scenario_no_fev1"
+        },
+        {
+          "distribution": 0.25,
+          "transition": "Scenario_names"
+        }
+      ]
+    },
+    "Scenario_pass": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "pass",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_ige_out_of_range": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "ige_out_of_range",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_no_allergen_test": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "no_allergen_test",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_ics_not_high_dose": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "ics_not_high_dose",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_no_exacerbations": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "no_exacerbations",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_concurrent_biologic": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "concurrent_biologic",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_poor_response": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "poor_response",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_non_specialist_prescriber": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "non_specialist_prescriber",
+      "direct_transition": "Drug_Choice"
+    },
+    "Drug_Choice": {
+      "type": "Simple",
+      "remarks": [
+        "Xolair asthma approval Jun 2003; Tezspire Dec 2021. Before 2022 only Xolair exists, so every",
+        "patient escalated then is the allergic type. From 2022: PLACEHOLDER 50/50 Xolair / Tezspire."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Date",
+            "operator": ">=",
+            "year": 2022
+          },
+          "transition": "Drug_Choice_2022"
+        },
+        {
+          "transition": "Choose_Xolair"
+        }
+      ]
+    },
+    "Drug_Choice_2022": {
+      "type": "Simple",
+      "distributed_transition": [
+        {
+          "distribution": 0.5,
+          "transition": "Choose_Xolair"
+        },
+        {
+          "distribution": 0.5,
+          "transition": "Choose_Tezspire"
+        }
+      ]
+    },
+    "Choose_Xolair": {
+      "type": "SetAttribute",
+      "attribute": "asthma_bio_drug",
+      "value": "xolair",
+      "direct_transition": "Xolair_Specialist"
+    },
+    "Xolair_Specialist": {
+      "type": "SetAttribute",
+      "attribute": "asthma_specialist",
+      "value": "allergist",
+      "direct_transition": "Xolair_Phenotype"
+    },
+    "Xolair_Phenotype": {
+      "type": "SetAttribute",
+      "attribute": "asthma_phenotype",
+      "value": "allergic",
+      "direct_transition": "Scenario_Validity"
+    },
+    "Choose_Tezspire": {
+      "type": "SetAttribute",
+      "attribute": "asthma_bio_drug",
+      "value": "tezspire",
+      "direct_transition": "Tezspire_Specialist"
+    },
+    "Tezspire_Specialist": {
+      "type": "SetAttribute",
+      "attribute": "asthma_specialist",
+      "value": "pulmonologist",
+      "direct_transition": "Tezspire_Phenotype_Dice"
+    },
+    "Tezspire_Phenotype_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "Tezspire has no phenotype limit. PLACEHOLDER 50/50."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.5,
+          "transition": "Tezspire_Allergic"
+        },
+        {
+          "distribution": 0.5,
+          "transition": "Tezspire_NonAllergic"
+        }
+      ]
+    },
+    "Tezspire_Allergic": {
+      "type": "SetAttribute",
+      "attribute": "asthma_phenotype",
+      "value": "allergic",
+      "direct_transition": "Scenario_Validity"
+    },
+    "Tezspire_NonAllergic": {
+      "type": "SetAttribute",
+      "attribute": "asthma_phenotype",
+      "value": "non_allergic",
+      "direct_transition": "Scenario_Validity"
+    },
+    "Scenario_Validity": {
+      "type": "Simple",
+      "remarks": [
+        "IgE / allergen-test defects only matter for Xolair; Nucala exists only from Nov 2015."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "And",
+            "conditions": [
+              {
+                "condition_type": "Or",
+                "conditions": [
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_pa_test_scenario",
+                    "operator": "==",
+                    "value": "ige_out_of_range"
+                  },
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_pa_test_scenario",
+                    "operator": "==",
+                    "value": "no_allergen_test"
+                  }
+                ]
+              },
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_bio_drug",
+                "operator": "==",
+                "value": "tezspire"
+              }
+            ]
+          },
+          "transition": "Scenario_Reset_Pass"
+        },
+        {
+          "condition": {
+            "condition_type": "And",
+            "conditions": [
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_pa_test_scenario",
+                "operator": "==",
+                "value": "concurrent_biologic"
+              },
+              {
+                "condition_type": "Not",
+                "condition": {
+                  "condition_type": "Date",
+                  "operator": ">=",
+                  "year": 2016
+                }
+              }
+            ]
+          },
+          "transition": "Scenario_Reset_Pass"
+        },
+        {
+          "transition": "StepUp_Visit"
+        }
+      ]
+    },
+    "Scenario_Reset_Pass": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "pass",
+      "direct_transition": "StepUp_Visit"
+    },
+    "StepUp_Visit": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_specialist",
+            "operator": "==",
+            "value": "allergist"
+          },
+          "transition": "StepUp_Visit_Allergist"
+        },
+        {
+          "transition": "StepUp_Visit_Pulmonologist"
+        }
+      ]
+    },
+    "StepUp_Visit_Allergist": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_allergist",
+      "direct_transition": "StepUp_Vitals"
+    },
+    "StepUp_Visit_Pulmonologist": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_pulmonologist",
+      "direct_transition": "StepUp_Vitals"
+    },
+    "StepUp_Vitals": {
+      "type": "CallSubmodule",
+      "submodule": "encounter/vitals",
+      "direct_transition": "Skip_StepUp_ACT"
+    },
+    "StepUp_ACT": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82668-5",
+          "display": "Total score [ACT]"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 17,
+        "decimals": 0
+      },
+      "direct_transition": "StepUp_ACT_Rescue",
+      "remarks": [
+        "Uncontrolled: ACT < 20, rescue inhaler daily, FEV1 < 80% predicted, FEV1/FVC < 80%."
+      ]
+    },
+    "StepUp_ACT_Rescue": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82672-7",
+          "display": "How often have you used your rescue inhaler or nebulizer medication (such as albuterol) during the past 4 weeks [ACT]"
+        }
+      ],
+      "range": {
+        "low": 1,
+        "high": 2,
+        "decimals": 0
+      },
+      "direct_transition": "StepUp_Spirometry",
+      "remarks": [
+        "ACT item 4 (1 = 3+ times a day ... 5 = not at all): rescue-medication use."
+      ]
+    },
+    "StepUp_Spirometry": {
+      "type": "Procedure",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "127783003",
+          "display": "Spirometry (procedure)"
+        }
+      ],
+      "direct_transition": "Skip_StepUp_FEV1_Pct"
+    },
+    "StepUp_FEV1_Pct": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "20152-5",
+          "display": "FEV1 measured/predicted"
+        }
+      ],
+      "range": {
+        "low": 50,
+        "high": 75,
+        "decimals": 0
+      },
+      "direct_transition": "Skip_StepUp_FEV1_FVC"
+    },
+    "StepUp_FEV1_FVC": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19926-5",
+          "display": "FEV1/FVC"
+        }
+      ],
+      "range": {
+        "low": 55,
+        "high": 75,
+        "decimals": 0
+      },
+      "direct_transition": "Stop_Previous_ICS",
+      "remarks": [
+        "Synthea records FEV1/FVC as a percent (as in its COPD module): 75 = 0.75."
+      ]
+    },
+    "Stop_Previous_ICS": {
+      "type": "MedicationEnd",
+      "referenced_by_attribute": "maintenance_inhaler",
+      "reason": {
+        "system": "SNOMED-CT",
+        "code": "182841002",
+        "display": "Dr stopped drugs - ineffective"
+      },
+      "remarks": [
+        "Stock low/medium-dose ICS (no dose in stock Synthea) stopped: not controlling asthma."
+      ],
+      "direct_transition": "ICS_LABA_Choice"
+    },
+    "ICS_LABA_Choice": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "ics_not_high_dose"
+          },
+          "transition": "Start_Advair_250_50"
+        },
+        {
+          "transition": "Start_Advair_500_50"
+        }
+      ]
+    },
+    "Start_Advair_500_50": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "896229",
+          "display": "60 ACTUAT fluticasone propionate 0.5 MG/ACTUAT / salmeterol 0.05 MG/ACTUAT Dry Powder Inhaler [Advair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 1,
+          "frequency": 2,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "{actuat}"
+        },
+        "duration": {
+          "quantity": 30,
+          "unit": "days"
+        }
+      },
+      "assign_to_attribute": "maintenance_inhaler",
+      "remarks": [
+        "High-dose ICS/LABA: 1 inhalation of fluticasone propionate 500 mcg / salmeterol 50 mcg twice daily",
+        "= fluticasone 1000 mcg/day (highest Advair Diskus strength = 'maximally dosed'; > 440 mcg/day Humana example)."
+      ],
+      "direct_transition": "LTRA_Choice"
+    },
+    "Start_Advair_250_50": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "896209",
+          "display": "60 ACTUAT Fluticasone propionate 0.25 MG/ACTUAT / salmeterol 0.05 MG/ACTUAT Dry Powder Inhaler"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 1,
+          "frequency": 2,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "{actuat}"
+        },
+        "duration": {
+          "quantity": 30,
+          "unit": "days"
+        }
+      },
+      "assign_to_attribute": "maintenance_inhaler",
+      "remarks": [
+        "Test scenario ics_not_high_dose: fluticasone 250/salmeterol 50 twice daily = 500 mcg/day (medium dose)."
+      ],
+      "direct_transition": "LTRA_Choice"
+    },
+    "LTRA_Choice": {
+      "type": "Simple",
+      "remarks": [
+        "PLACEHOLDER: half also get montelukast (LTRA = extra controller)."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.5,
+          "transition": "Start_Montelukast"
+        },
+        {
+          "distribution": 0.5,
+          "transition": "End_StepUp_Visit"
+        }
+      ]
+    },
+    "Start_Montelukast": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "200224",
+          "display": "montelukast 10 MG Oral Tablet"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 10,
+          "frequency": 1,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 30,
+          "unit": "days"
+        }
+      },
+      "direct_transition": "End_StepUp_Visit"
+    },
+    "End_StepUp_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "Exacerbation_Branch"
+    },
+    "Exacerbation_Branch": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_exacerbations"
+          },
+          "transition": "Quiet_Year"
+        },
+        {
+          "transition": "Wait_Exacerbation_1"
+        }
+      ]
+    },
+    "Quiet_Year": {
+      "type": "Delay",
+      "range": {
+        "low": 6,
+        "high": 9,
+        "unit": "months"
+      },
+      "direct_transition": "Candidacy_Visit"
+    },
+    "Wait_Exacerbation_1": {
+      "type": "Delay",
+      "range": {
+        "low": 2,
+        "high": 3,
+        "unit": "months"
+      },
+      "direct_transition": "Exac1_Visit"
+    },
+    "Exac1_Visit": {
+      "type": "Encounter",
+      "encounter_class": "urgentcare",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "702927004",
+          "display": "Urgent care clinic (environment)"
+        }
+      ],
+      "direct_transition": "Exac1_Prednisone"
+    },
+    "Exac1_Prednisone": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "312615",
+          "display": "predniSONE 20 MG Oral Tablet"
+        }
+      ],
+      "chronic": false,
+      "prescription": {
+        "dosage": {
+          "amount": 40,
+          "frequency": 1,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 5,
+          "unit": "days"
+        }
+      },
+      "remarks": [
+        "Systemic corticosteroid burst: prednisone 40 mg once daily for 5 days (each burst >= 3 days, as UHC asks)."
+      ],
+      "direct_transition": "Exac1_End_Visit"
+    },
+    "Exac1_End_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "Exac1_Course"
+    },
+    "Exac1_Course": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 5,
+        "unit": "days"
+      },
+      "direct_transition": "Exac1_Stop_Prednisone"
+    },
+    "Exac1_Stop_Prednisone": {
+      "type": "MedicationEnd",
+      "medication_order": "Exac1_Prednisone",
+      "direct_transition": "Wait_Exacerbation_2"
+    },
+    "Wait_Exacerbation_2": {
+      "type": "Delay",
+      "range": {
+        "low": 2,
+        "high": 3,
+        "unit": "months"
+      },
+      "direct_transition": "Exac2_Visit"
+    },
+    "Exac2_Visit": {
+      "type": "Encounter",
+      "encounter_class": "emergency",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "183478001",
+          "display": "Emergency hospital admission for asthma (procedure)"
+        }
+      ],
+      "direct_transition": "Exac2_Prednisone"
+    },
+    "Exac2_Prednisone": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "312615",
+          "display": "predniSONE 20 MG Oral Tablet"
+        }
+      ],
+      "chronic": false,
+      "prescription": {
+        "dosage": {
+          "amount": 40,
+          "frequency": 1,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 5,
+          "unit": "days"
+        }
+      },
+      "remarks": [
+        "Systemic corticosteroid burst: prednisone 40 mg once daily for 5 days (each burst >= 3 days, as UHC asks)."
+      ],
+      "direct_transition": "Exac2_End_Visit"
+    },
+    "Exac2_End_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "Exac2_Course"
+    },
+    "Exac2_Course": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 5,
+        "unit": "days"
+      },
+      "direct_transition": "Exac2_Stop_Prednisone"
+    },
+    "Exac2_Stop_Prednisone": {
+      "type": "MedicationEnd",
+      "medication_order": "Exac2_Prednisone",
+      "direct_transition": "Hospitalization_Choice"
+    },
+    "Hospitalization_Choice": {
+      "type": "Simple",
+      "remarks": [
+        "PLACEHOLDER: half are also admitted once."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.5,
+          "transition": "Wait_Exacerbation_3"
+        },
+        {
+          "distribution": 0.5,
+          "transition": "Wait_Before_Candidacy"
+        }
+      ]
+    },
+    "Wait_Exacerbation_3": {
+      "type": "Delay",
+      "range": {
+        "low": 1,
+        "high": 2,
+        "unit": "months"
+      },
+      "direct_transition": "Exac3_Visit"
+    },
+    "Exac3_Visit": {
+      "type": "Encounter",
+      "encounter_class": "inpatient",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "32485007",
+          "display": "Hospital admission (procedure)"
+        }
+      ],
+      "direct_transition": "Exac3_Prednisone"
+    },
+    "Exac3_Prednisone": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "312615",
+          "display": "predniSONE 20 MG Oral Tablet"
+        }
+      ],
+      "chronic": false,
+      "prescription": {
+        "dosage": {
+          "amount": 40,
+          "frequency": 1,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 5,
+          "unit": "days"
+        }
+      },
+      "remarks": [
+        "Systemic corticosteroid burst: prednisone 40 mg once daily for 5 days (each burst >= 3 days, as UHC asks)."
+      ],
+      "direct_transition": "Exac3_Stay"
+    },
+    "Exac3_Stay": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 3,
+        "unit": "days"
+      },
+      "direct_transition": "Exac3_End_Visit"
+    },
+    "Exac3_End_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "Exac3_Course"
+    },
+    "Exac3_Course": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 2,
+        "unit": "days"
+      },
+      "direct_transition": "Exac3_Stop_Prednisone"
+    },
+    "Exac3_Stop_Prednisone": {
+      "type": "MedicationEnd",
+      "medication_order": "Exac3_Prednisone",
+      "direct_transition": "Wait_Before_Candidacy"
+    },
+    "Wait_Before_Candidacy": {
+      "type": "Delay",
+      "range": {
+        "low": 1,
+        "high": 3,
+        "unit": "months"
+      },
+      "direct_transition": "Candidacy_Visit"
+    },
+    "Candidacy_Visit_GP": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_gp",
+      "direct_transition": "Candidacy_Vitals",
+      "remarks": [
+        "Test scenario non_specialist_prescriber: biologic ordered by a general practitioner."
+      ]
+    },
+    "Candidacy_Visit": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "non_specialist_prescriber"
+          },
+          "transition": "Candidacy_Visit_GP"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_specialist",
+            "operator": "==",
+            "value": "allergist"
+          },
+          "transition": "Candidacy_Visit_Allergist"
+        },
+        {
+          "transition": "Candidacy_Visit_Pulmonologist"
+        }
+      ]
+    },
+    "Candidacy_Visit_Allergist": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_allergist",
+      "direct_transition": "Candidacy_Vitals"
+    },
+    "Candidacy_Visit_Pulmonologist": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_pulmonologist",
+      "direct_transition": "Candidacy_Vitals"
+    },
+    "Candidacy_Vitals": {
+      "type": "CallSubmodule",
+      "submodule": "encounter/vitals",
+      "direct_transition": "Skip_Candidacy_ACT",
+      "remarks": [
+        "Weight (LOINC 29463-7) used for the Xolair dose."
+      ]
+    },
+    "Candidacy_ACT": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82668-5",
+          "display": "Total score [ACT]"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 17,
+        "decimals": 0
+      },
+      "direct_transition": "Candidacy_ACT_Rescue",
+      "remarks": [
+        "Uncontrolled: ACT < 20, rescue inhaler daily, FEV1 < 80% predicted, FEV1/FVC < 80%."
+      ]
+    },
+    "Candidacy_ACT_Rescue": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82672-7",
+          "display": "How often have you used your rescue inhaler or nebulizer medication (such as albuterol) during the past 4 weeks [ACT]"
+        }
+      ],
+      "range": {
+        "low": 1,
+        "high": 2,
+        "decimals": 0
+      },
+      "direct_transition": "Candidacy_Spirometry",
+      "remarks": [
+        "ACT item 4 (1 = 3+ times a day ... 5 = not at all): rescue-medication use."
+      ]
+    },
+    "Candidacy_Spirometry": {
+      "type": "Procedure",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "127783003",
+          "display": "Spirometry (procedure)"
+        }
+      ],
+      "direct_transition": "Skip_Candidacy_FEV1_Pct"
+    },
+    "Candidacy_FEV1_Pct": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "20152-5",
+          "display": "FEV1 measured/predicted"
+        }
+      ],
+      "range": {
+        "low": 50,
+        "high": 75,
+        "decimals": 0
+      },
+      "direct_transition": "Skip_Candidacy_FEV1_FVC"
+    },
+    "Candidacy_FEV1_FVC": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19926-5",
+          "display": "FEV1/FVC"
+        }
+      ],
+      "range": {
+        "low": 55,
+        "high": 75,
+        "decimals": 0
+      },
+      "direct_transition": "Skip_Candidacy_FEV1_Pre",
+      "remarks": [
+        "Synthea records FEV1/FVC as a percent (as in its COPD module): 75 = 0.75."
+      ]
+    },
+    "Candidacy_FEV1_Pre": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "L",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "20157-4",
+          "display": "FEV1 --pre bronchodilation"
+        }
+      ],
+      "range": {
+        "low": 1.8,
+        "high": 2.0,
+        "decimals": 2
+      },
+      "direct_transition": "Skip_Candidacy_FEV1_Post"
+    },
+    "Candidacy_FEV1_Post": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "L",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "20155-8",
+          "display": "FEV1 --post bronchodilation"
+        }
+      ],
+      "range": {
+        "low": 2.3,
+        "high": 2.5,
+        "decimals": 2
+      },
+      "direct_transition": "Candidacy_Eosinophils",
+      "remarks": [
+        "Reversibility: post minus pre >= 0.30 L and >= 15% by construction (Cigna: >= 12% AND >= 200 mL)."
+      ]
+    },
+    "Candidacy_Eosinophils": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "10*3/uL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "711-2",
+          "display": "Eosinophils [#/volume] in Blood by Automated count"
+        }
+      ],
+      "range": {
+        "low": 0.15,
+        "high": 0.6,
+        "decimals": 2
+      },
+      "direct_transition": "Allergy_Workup_Check"
+    },
+    "Allergy_Workup_Check": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_phenotype",
+            "operator": "==",
+            "value": "non_allergic"
+          },
+          "transition": "NonAllergic_IgE"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_allergen_test"
+          },
+          "transition": "Severity_Update"
+        },
+        {
+          "transition": "Skin_Prick_Test"
+        }
+      ]
+    },
+    "NonAllergic_IgE": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 5,
+        "high": 60,
+        "decimals": 0
+      },
+      "direct_transition": "Severity_Update",
+      "remarks": [
+        "Non-allergic Tezspire patient."
+      ]
+    },
+    "Skin_Prick_Test": {
+      "type": "Procedure",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "37968009",
+          "display": "Prick test (procedure)"
+        }
+      ],
+      "direct_transition": "Specific_IgE_Dust_Mite"
+    },
+    "Specific_IgE_Dust_Mite": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "kU/L",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "6095-4",
+          "display": "American house dust mite IgE Ab [Units/volume] in Serum"
+        }
+      ],
+      "range": {
+        "low": 0.7,
+        "high": 30,
+        "decimals": 2
+      },
+      "direct_transition": "Specific_IgE_Cat",
+      "remarks": [
+        "Perennial aeroallergen sensitization: specific IgE >= 0.35 kU/L is positive."
+      ]
+    },
+    "Specific_IgE_Cat": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "kU/L",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "6833-8",
+          "display": "Cat dander IgE Ab [Units/volume] in Serum"
+        }
+      ],
+      "range": {
+        "low": 0.35,
+        "high": 15,
+        "decimals": 2
+      },
+      "direct_transition": "Total_IgE_Check"
+    },
+    "Total_IgE_Check": {
+      "type": "Simple",
+      "remarks": [
+        "Xolair records total IgE later (it sets the dose); Tezspire records it here."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_bio_drug",
+            "operator": "==",
+            "value": "tezspire"
+          },
+          "transition": "Tezspire_Allergic_IgE"
+        },
+        {
+          "transition": "Severity_Update"
+        }
+      ]
+    },
+    "Tezspire_Allergic_IgE": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 60,
+        "high": 600,
+        "decimals": 0
+      },
+      "direct_transition": "Severity_Update",
+      "remarks": [
+        "Allergic Tezspire patient."
+      ]
+    },
+    "Severity_Update": {
+      "type": "ConditionEnd",
+      "referenced_by_attribute": "asthma_condition",
+      "remarks": [
+        "Replace the stock unspecified 'Asthma' with a severity-coded diagnosis (maps to ICD-10 J45.40 / J45.50)."
+      ],
+      "direct_transition": "Severity_Choice"
+    },
+    "Severity_Choice": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_phenotype",
+            "operator": "==",
+            "value": "non_allergic"
+          },
+          "transition": "Dx_Severe_Persistent"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_bio_drug",
+            "operator": "==",
+            "value": "tezspire"
+          },
+          "transition": "Dx_Severe_Persistent_Allergic"
+        },
+        {
+          "transition": "Xolair_Severity_Dice"
+        }
+      ]
+    },
+    "Xolair_Severity_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "Xolair: moderate-to-severe. PLACEHOLDER 50/50."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.5,
+          "transition": "Dx_Moderate_Persistent_Allergic"
+        },
+        {
+          "distribution": 0.5,
+          "transition": "Dx_Severe_Persistent_Allergic"
+        }
+      ]
+    },
+    "Dx_Severe_Persistent": {
+      "type": "ConditionOnset",
+      "assign_to_attribute": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "426656000",
+          "display": "Severe persistent asthma (disorder)"
+        }
+      ],
+      "direct_transition": "Concurrent_Biologic_Check"
+    },
+    "Dx_Severe_Persistent_Allergic": {
+      "type": "ConditionOnset",
+      "assign_to_attribute": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "10675431000119106",
+          "display": "Severe persistent allergic asthma (disorder)"
+        }
+      ],
+      "direct_transition": "Concurrent_Biologic_Check"
+    },
+    "Dx_Moderate_Persistent_Allergic": {
+      "type": "ConditionOnset",
+      "assign_to_attribute": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "10676391000119108",
+          "display": "Moderate persistent allergic asthma (disorder)"
+        }
+      ],
+      "direct_transition": "Concurrent_Biologic_Check"
+    },
+    "Concurrent_Biologic_Check": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "concurrent_biologic"
+          },
+          "transition": "Start_Dupixent"
+        },
+        {
+          "transition": "Route_Choice"
+        }
+      ]
+    },
+    "Route_Choice": {
+      "type": "Simple",
+      "remarks": [
+        "Benefit routing from the rule records: Xolair = pharmacy at UHC and Humana, medical at Cigna and Blue Shield;",
+        "Tezspire = pharmacy at Humana and Cigna, medical at UHC and Blue Shield. Needs ASTHMA-PA EDIT B (payer_name).",
+        "Self-injection only once the label allowed it: Xolair prefilled syringe Apr 2021 (first 3 doses still in",
+        "clinic), Tezspire pen Feb 2023 (first dose in clinic for training). Before that, clinic doses."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "And",
+            "conditions": [
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_bio_drug",
+                "operator": "==",
+                "value": "xolair"
+              },
+              {
+                "condition_type": "Or",
+                "conditions": [
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "payer_name",
+                    "operator": "==",
+                    "value": "UnitedHealthcare Commercial"
+                  },
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "payer_name",
+                    "operator": "==",
+                    "value": "Humana Medicare Advantage"
+                  }
+                ]
+              },
+              {
+                "condition_type": "Date",
+                "operator": ">=",
+                "year": 2022
+              }
+            ]
+          },
+          "transition": "Form_Xolair_PFS"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_bio_drug",
+            "operator": "==",
+            "value": "xolair"
+          },
+          "transition": "Form_Xolair_Vial"
+        },
+        {
+          "condition": {
+            "condition_type": "And",
+            "conditions": [
+              {
+                "condition_type": "Or",
+                "conditions": [
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "payer_name",
+                    "operator": "==",
+                    "value": "Humana Medicare Advantage"
+                  },
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "payer_name",
+                    "operator": "==",
+                    "value": "Cigna Commercial"
+                  }
+                ]
+              },
+              {
+                "condition_type": "Date",
+                "operator": ">=",
+                "year": 2023
+              }
+            ]
+          },
+          "transition": "Form_Tezspire_Pen"
+        },
+        {
+          "condition": {
+            "condition_type": "Or",
+            "conditions": [
+              {
+                "condition_type": "Attribute",
+                "attribute": "payer_name",
+                "operator": "==",
+                "value": "Humana Medicare Advantage"
+              },
+              {
+                "condition_type": "Attribute",
+                "attribute": "payer_name",
+                "operator": "==",
+                "value": "Cigna Commercial"
+              }
+            ]
+          },
+          "transition": "Form_Tezspire_PFS"
+        },
+        {
+          "transition": "Form_Tezspire_Vial"
+        }
+      ]
+    },
+    "Form_Xolair_PFS": {
+      "type": "SetAttribute",
+      "attribute": "asthma_form",
+      "value": "xolair_pfs",
+      "direct_transition": "Route_Xolair_PFS"
+    },
+    "Route_Xolair_PFS": {
+      "type": "SetAttribute",
+      "attribute": "asthma_route",
+      "value": "pharmacy",
+      "direct_transition": "Clinic_Doses_Xolair_PFS"
+    },
+    "Clinic_Doses_Xolair_PFS": {
+      "type": "SetAttribute",
+      "attribute": "asthma_clinic_doses_left",
+      "value": 3,
+      "direct_transition": "Xolair_Weight_Band"
+    },
+    "Form_Xolair_Vial": {
+      "type": "SetAttribute",
+      "attribute": "asthma_form",
+      "value": "xolair_vial",
+      "direct_transition": "Route_Xolair_Vial"
+    },
+    "Route_Xolair_Vial": {
+      "type": "SetAttribute",
+      "attribute": "asthma_route",
+      "value": "medical",
+      "direct_transition": "Clinic_Doses_Xolair_Vial"
+    },
+    "Clinic_Doses_Xolair_Vial": {
+      "type": "SetAttribute",
+      "attribute": "asthma_clinic_doses_left",
+      "value": 999,
+      "direct_transition": "Xolair_Weight_Band"
+    },
+    "Form_Tezspire_Pen": {
+      "type": "SetAttribute",
+      "attribute": "asthma_form",
+      "value": "tezspire_pen",
+      "direct_transition": "Route_Tezspire_Pen"
+    },
+    "Route_Tezspire_Pen": {
+      "type": "SetAttribute",
+      "attribute": "asthma_route",
+      "value": "pharmacy",
+      "direct_transition": "Clinic_Doses_Tezspire_Pen"
+    },
+    "Clinic_Doses_Tezspire_Pen": {
+      "type": "SetAttribute",
+      "attribute": "asthma_clinic_doses_left",
+      "value": 1,
+      "direct_transition": "Key_tezspire_pen_210_q4"
+    },
+    "Form_Tezspire_PFS": {
+      "type": "SetAttribute",
+      "attribute": "asthma_form",
+      "value": "tezspire_pfs",
+      "direct_transition": "Route_Tezspire_PFS"
+    },
+    "Route_Tezspire_PFS": {
+      "type": "SetAttribute",
+      "attribute": "asthma_route",
+      "value": "pharmacy",
+      "direct_transition": "Clinic_Doses_Tezspire_PFS"
+    },
+    "Clinic_Doses_Tezspire_PFS": {
+      "type": "SetAttribute",
+      "attribute": "asthma_clinic_doses_left",
+      "value": 999,
+      "direct_transition": "Key_tezspire_pfs_210_q4"
+    },
+    "Form_Tezspire_Vial": {
+      "type": "SetAttribute",
+      "attribute": "asthma_form",
+      "value": "tezspire_vial",
+      "direct_transition": "Route_Tezspire_Vial"
+    },
+    "Route_Tezspire_Vial": {
+      "type": "SetAttribute",
+      "attribute": "asthma_route",
+      "value": "medical",
+      "direct_transition": "Clinic_Doses_Tezspire_Vial"
+    },
+    "Clinic_Doses_Tezspire_Vial": {
+      "type": "SetAttribute",
+      "attribute": "asthma_clinic_doses_left",
+      "value": 999,
+      "direct_transition": "Key_tezspire_vial_210_q4"
+    },
+    "Xolair_Weight_Band": {
+      "type": "Simple",
+      "remarks": [
+        "Weight columns of the FDA dose table (Vital Sign = latest weight)."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Vital Sign",
+            "vital_sign": "Weight",
+            "operator": "<",
+            "value": 60.0001
+          },
+          "transition": "Xolair_w1"
+        },
+        {
+          "condition": {
+            "condition_type": "Vital Sign",
+            "vital_sign": "Weight",
+            "operator": "<",
+            "value": 70.0001
+          },
+          "transition": "Xolair_w2"
+        },
+        {
+          "condition": {
+            "condition_type": "Vital Sign",
+            "vital_sign": "Weight",
+            "operator": "<",
+            "value": 90.0001
+          },
+          "transition": "Xolair_w3"
+        },
+        {
+          "transition": "Xolair_w4"
+        }
+      ]
+    },
+    "Xolair_w1": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "ige_out_of_range"
+          },
+          "transition": "IgE_Low_w1"
+        },
+        {
+          "transition": "Xolair_w1_IgE_Dice"
+        }
+      ]
+    },
+    "IgE_Low_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 28,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w1",
+      "remarks": [
+        "Test scenario ige_out_of_range: below the 30 IU/mL floor; dosed as the lowest row anyway."
+      ]
+    },
+    "Xolair_w1_IgE_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "Only IgE rows that have a dose for this weight."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.3,
+          "transition": "IgE_b0_w1"
+        },
+        {
+          "distribution": 0.25,
+          "transition": "IgE_b1_w1"
+        },
+        {
+          "distribution": 0.2,
+          "transition": "IgE_b2_w1"
+        },
+        {
+          "distribution": 0.1,
+          "transition": "IgE_b3_w1"
+        },
+        {
+          "distribution": 0.08,
+          "transition": "IgE_b4_w1"
+        },
+        {
+          "distribution": 0.05,
+          "transition": "IgE_b5_w1"
+        },
+        {
+          "distribution": 0.02,
+          "transition": "IgE_b6_w1"
+        }
+      ]
+    },
+    "IgE_b0_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 35,
+        "high": 100,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b0_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 30-100, weight band w1 -> 150 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_150_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_150_q4"
+        }
+      ]
+    },
+    "IgE_b1_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 101,
+        "high": 200,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b1_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b1_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 101-200, weight band w1 -> 300 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q4"
+        }
+      ]
+    },
+    "IgE_b2_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 201,
+        "high": 300,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b2_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b2_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 201-300, weight band w1 -> 300 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q4"
+        }
+      ]
+    },
+    "IgE_b3_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 301,
+        "high": 400,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b3_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b3_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 301-400, weight band w1 -> 225 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_225_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_225_q2"
+        }
+      ]
+    },
+    "IgE_b4_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 401,
+        "high": 500,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b4_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b4_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 401-500, weight band w1 -> 300 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q2"
+        }
+      ]
+    },
+    "IgE_b5_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 501,
+        "high": 600,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b5_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b5_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 501-600, weight band w1 -> 300 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q2"
+        }
+      ]
+    },
+    "IgE_b6_w1": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 601,
+        "high": 700,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b6_w1",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b6_w1": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 601-700, weight band w1 -> 375 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_375_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_375_q2"
+        }
+      ]
+    },
+    "Xolair_w2": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "ige_out_of_range"
+          },
+          "transition": "IgE_Low_w2"
+        },
+        {
+          "transition": "Xolair_w2_IgE_Dice"
+        }
+      ]
+    },
+    "IgE_Low_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 28,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w2",
+      "remarks": [
+        "Test scenario ige_out_of_range: below the 30 IU/mL floor; dosed as the lowest row anyway."
+      ]
+    },
+    "Xolair_w2_IgE_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "Only IgE rows that have a dose for this weight."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.3061,
+          "transition": "IgE_b0_w2"
+        },
+        {
+          "distribution": 0.2551,
+          "transition": "IgE_b1_w2"
+        },
+        {
+          "distribution": 0.2041,
+          "transition": "IgE_b2_w2"
+        },
+        {
+          "distribution": 0.102,
+          "transition": "IgE_b3_w2"
+        },
+        {
+          "distribution": 0.0816,
+          "transition": "IgE_b4_w2"
+        },
+        {
+          "distribution": 0.0511,
+          "transition": "IgE_b5_w2"
+        }
+      ]
+    },
+    "IgE_b0_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 35,
+        "high": 100,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w2",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b0_w2": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 30-100, weight band w2 -> 150 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_150_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_150_q4"
+        }
+      ]
+    },
+    "IgE_b1_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 101,
+        "high": 200,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b1_w2",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b1_w2": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 101-200, weight band w2 -> 300 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q4"
+        }
+      ]
+    },
+    "IgE_b2_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 201,
+        "high": 300,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b2_w2",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b2_w2": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 201-300, weight band w2 -> 225 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_225_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_225_q2"
+        }
+      ]
+    },
+    "IgE_b3_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 301,
+        "high": 400,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b3_w2",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b3_w2": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 301-400, weight band w2 -> 225 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_225_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_225_q2"
+        }
+      ]
+    },
+    "IgE_b4_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 401,
+        "high": 500,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b4_w2",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b4_w2": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 401-500, weight band w2 -> 300 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q2"
+        }
+      ]
+    },
+    "IgE_b5_w2": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 501,
+        "high": 600,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b5_w2",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b5_w2": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 501-600, weight band w2 -> 375 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_375_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_375_q2"
+        }
+      ]
+    },
+    "Xolair_w3": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "ige_out_of_range"
+          },
+          "transition": "IgE_Low_w3"
+        },
+        {
+          "transition": "Xolair_w3_IgE_Dice"
+        }
+      ]
+    },
+    "IgE_Low_w3": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 28,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w3",
+      "remarks": [
+        "Test scenario ige_out_of_range: below the 30 IU/mL floor; dosed as the lowest row anyway."
+      ]
+    },
+    "Xolair_w3_IgE_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "Only IgE rows that have a dose for this weight."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.3226,
+          "transition": "IgE_b0_w3"
+        },
+        {
+          "distribution": 0.2688,
+          "transition": "IgE_b1_w3"
+        },
+        {
+          "distribution": 0.2151,
+          "transition": "IgE_b2_w3"
+        },
+        {
+          "distribution": 0.1075,
+          "transition": "IgE_b3_w3"
+        },
+        {
+          "distribution": 0.086,
+          "transition": "IgE_b4_w3"
+        }
+      ]
+    },
+    "IgE_b0_w3": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 35,
+        "high": 100,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w3",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b0_w3": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 30-100, weight band w3 -> 150 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_150_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_150_q4"
+        }
+      ]
+    },
+    "IgE_b1_w3": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 101,
+        "high": 200,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b1_w3",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b1_w3": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 101-200, weight band w3 -> 300 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q4"
+        }
+      ]
+    },
+    "IgE_b2_w3": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 201,
+        "high": 300,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b2_w3",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b2_w3": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 201-300, weight band w3 -> 225 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_225_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_225_q2"
+        }
+      ]
+    },
+    "IgE_b3_w3": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 301,
+        "high": 400,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b3_w3",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b3_w3": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 301-400, weight band w3 -> 300 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q2"
+        }
+      ]
+    },
+    "IgE_b4_w3": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 401,
+        "high": 500,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b4_w3",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b4_w3": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 401-500, weight band w3 -> 375 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_375_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_375_q2"
+        }
+      ]
+    },
+    "Xolair_w4": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "ige_out_of_range"
+          },
+          "transition": "IgE_Low_w4"
+        },
+        {
+          "transition": "Xolair_w4_IgE_Dice"
+        }
+      ]
+    },
+    "IgE_Low_w4": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 28,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w4",
+      "remarks": [
+        "Test scenario ige_out_of_range: below the 30 IU/mL floor; dosed as the lowest row anyway."
+      ]
+    },
+    "Xolair_w4_IgE_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "Only IgE rows that have a dose for this weight."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.4,
+          "transition": "IgE_b0_w4"
+        },
+        {
+          "distribution": 0.3333,
+          "transition": "IgE_b1_w4"
+        },
+        {
+          "distribution": 0.2667,
+          "transition": "IgE_b2_w4"
+        }
+      ]
+    },
+    "IgE_b0_w4": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 35,
+        "high": 100,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b0_w4",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b0_w4": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 30-100, weight band w4 -> 300 mg every 4 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q4"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q4"
+        }
+      ]
+    },
+    "IgE_b1_w4": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 101,
+        "high": 200,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b1_w4",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b1_w4": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 101-200, weight band w4 -> 225 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_225_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_225_q2"
+        }
+      ]
+    },
+    "IgE_b2_w4": {
+      "type": "Observation",
+      "category": "laboratory",
+      "unit": "[IU]/mL",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19113-0",
+          "display": "IgE [Units/volume] in Serum or Plasma"
+        }
+      ],
+      "range": {
+        "low": 201,
+        "high": 300,
+        "decimals": 0
+      },
+      "direct_transition": "Cell_b2_w4",
+      "remarks": [
+        "Baseline (pre-omalizumab) total IgE."
+      ]
+    },
+    "Cell_b2_w4": {
+      "type": "Simple",
+      "remarks": [
+        "FDA table: IgE 201-300, weight band w4 -> 300 mg every 2 weeks"
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_form",
+            "operator": "==",
+            "value": "xolair_pfs"
+          },
+          "transition": "Key_xolair_pfs_300_q2"
+        },
+        {
+          "transition": "Key_xolair_vial_300_q2"
+        }
+      ]
+    },
+    "Key_xolair_vial_150_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_vial_150_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Key_xolair_vial_225_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_vial_225_q2",
+      "direct_transition": "Interval_q2"
+    },
+    "Key_xolair_vial_300_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_vial_300_q2",
+      "direct_transition": "Interval_q2"
+    },
+    "Key_xolair_vial_300_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_vial_300_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Key_xolair_vial_375_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_vial_375_q2",
+      "direct_transition": "Interval_q2"
+    },
+    "Key_xolair_pfs_150_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_pfs_150_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Key_xolair_pfs_225_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_pfs_225_q2",
+      "direct_transition": "Interval_q2"
+    },
+    "Key_xolair_pfs_300_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_pfs_300_q2",
+      "direct_transition": "Interval_q2"
+    },
+    "Key_xolair_pfs_300_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_pfs_300_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Key_xolair_pfs_375_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "xolair_pfs_375_q2",
+      "direct_transition": "Interval_q2"
+    },
+    "Key_tezspire_vial_210_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "tezspire_vial_210_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Key_tezspire_pfs_210_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "tezspire_pfs_210_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Key_tezspire_pen_210_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_dose_key",
+      "value": "tezspire_pen_210_q4",
+      "direct_transition": "Interval_q4"
+    },
+    "Interval_q2": {
+      "type": "SetAttribute",
+      "attribute": "asthma_bio_interval",
+      "value": 2,
+      "direct_transition": "Standing_Order"
+    },
+    "Interval_q4": {
+      "type": "SetAttribute",
+      "attribute": "asthma_bio_interval",
+      "value": 4,
+      "direct_transition": "Standing_Order"
+    },
+    "Standing_Order": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_vial_150_q4"
+          },
+          "transition": "Order_xolair_vial_150_q4"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_vial_225_q2"
+          },
+          "transition": "Order_xolair_vial_225_q2"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_vial_300_q2"
+          },
+          "transition": "Order_xolair_vial_300_q2"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_vial_300_q4"
+          },
+          "transition": "Order_xolair_vial_300_q4"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_vial_375_q2"
+          },
+          "transition": "Order_xolair_vial_375_q2"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_pfs_150_q4"
+          },
+          "transition": "Order_xolair_pfs_150_q4"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_pfs_225_q2"
+          },
+          "transition": "Order_xolair_pfs_225_q2"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_pfs_300_q2"
+          },
+          "transition": "Order_xolair_pfs_300_q2"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_pfs_300_q4"
+          },
+          "transition": "Order_xolair_pfs_300_q4"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "xolair_pfs_375_q2"
+          },
+          "transition": "Order_xolair_pfs_375_q2"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "tezspire_vial_210_q4"
+          },
+          "transition": "Order_tezspire_vial_210_q4"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "tezspire_pfs_210_q4"
+          },
+          "transition": "Order_tezspire_pfs_210_q4"
+        },
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_dose_key",
+            "operator": "==",
+            "value": "tezspire_pen_210_q4"
+          },
+          "transition": "Order_tezspire_pen_210_q4"
+        },
+        {
+          "transition": "Order_tezspire_vial_210_q4"
+        }
+      ]
+    },
+    "Order_xolair_vial_150_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "1657212",
+          "display": "omalizumab 150 MG Injection [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 150,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_xolair_vial_225_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "1657212",
+          "display": "omalizumab 150 MG Injection [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 225,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_xolair_vial_300_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "1657212",
+          "display": "omalizumab 150 MG Injection [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_xolair_vial_300_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "1657212",
+          "display": "omalizumab 150 MG Injection [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_xolair_vial_375_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "1657212",
+          "display": "omalizumab 150 MG Injection [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 375,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_xolair_pfs_150_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058946",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 150,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "Names_Check_Order_xolair_pfs_150_q4"
+    },
+    "Order_xolair_pfs_225_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058946",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 225,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "Names_Check_Order_xolair_pfs_225_q2"
+    },
+    "Order_xolair_pfs_300_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058946",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "Names_Check_Order_xolair_pfs_300_q2"
+    },
+    "Order_xolair_pfs_300_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058946",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "Names_Check_Order_xolair_pfs_300_q4"
+    },
+    "Order_xolair_pfs_375_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058946",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe [Xolair]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 375,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Xolair: 75-375 mg SC every 2 or 4 weeks by pretreatment IgE and weight (label Table 1)."
+      ],
+      "direct_transition": "Names_Check_Order_xolair_pfs_375_q2"
+    },
+    "Order_tezspire_vial_210_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2587800",
+          "display": "1.91 ML tezepelumab-ekko 110 MG/ML Injection [Tezspire]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 210,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Tezspire: 210 mg SC every 4 weeks (label)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_tezspire_pfs_210_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2587806",
+          "display": "1.91 ML tezepelumab-ekko 110 MG/ML Prefilled Syringe [Tezspire]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 210,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Tezspire: 210 mg SC every 4 weeks (label)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Order_tezspire_pen_210_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2628923",
+          "display": "1.91 ML tezepelumab-ekko 110 MG/ML Auto-Injector [Tezspire]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 210,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "assign_to_attribute": "asthma_biologic",
+      "remarks": [
+        "Tezspire: 210 mg SC every 4 weeks (label)."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "First_Dose": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_clinic_doses_left",
+            "operator": ">",
+            "value": 0
+          },
+          "transition": "First_Dose_Given"
+        },
+        {
+          "transition": "Reset_Week"
+        }
+      ]
+    },
+    "First_Dose_Given": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_biologic_dose",
+      "direct_transition": "First_Dose_Count"
+    },
+    "First_Dose_Count": {
+      "type": "Counter",
+      "attribute": "asthma_clinic_doses_left",
+      "action": "decrement",
+      "amount": 1,
+      "direct_transition": "Reset_Week"
+    },
+    "Reset_Week": {
+      "type": "SetAttribute",
+      "attribute": "asthma_bio_week",
+      "value": 0,
+      "direct_transition": "End_Candidacy_Visit"
+    },
+    "End_Candidacy_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "Next_Interval"
+    },
+    "Next_Interval": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_bio_interval",
+            "operator": "==",
+            "value": 2
+          },
+          "transition": "Wait_2_Weeks"
+        },
+        {
+          "transition": "Wait_4_Weeks"
+        }
+      ]
+    },
+    "Wait_2_Weeks": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 2,
+        "unit": "weeks"
+      },
+      "direct_transition": "Add_2_Weeks"
+    },
+    "Wait_4_Weeks": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 4,
+        "unit": "weeks"
+      },
+      "direct_transition": "Add_4_Weeks"
+    },
+    "Add_2_Weeks": {
+      "type": "Counter",
+      "attribute": "asthma_bio_week",
+      "action": "increment",
+      "amount": 2,
+      "direct_transition": "Visit_Needed"
+    },
+    "Add_4_Weeks": {
+      "type": "Counter",
+      "attribute": "asthma_bio_week",
+      "action": "increment",
+      "amount": 4,
+      "direct_transition": "Visit_Needed"
+    },
+    "Visit_Needed": {
+      "type": "Simple",
+      "remarks": [
+        "A clinic visit happens when a clinic dose is due (medical benefit, or the first pharmacy doses) or",
+        "at the week-16 and week-52 response checks. Self-injected doses leave no visit, only the active prescription."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Or",
+            "conditions": [
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_clinic_doses_left",
+                "operator": ">",
+                "value": 0
+              },
+              {
+                "condition_type": "Or",
+                "conditions": [
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_bio_week",
+                    "operator": "==",
+                    "value": 16
+                  },
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_bio_week",
+                    "operator": "==",
+                    "value": 52
+                  }
+                ]
+              }
+            ]
+          },
+          "transition": "Followup_Visit"
+        },
+        {
+          "transition": "Poor_Response_Burst_Check"
+        }
+      ]
+    },
+    "Followup_Visit": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_specialist",
+            "operator": "==",
+            "value": "allergist"
+          },
+          "transition": "Followup_Visit_Allergist"
+        },
+        {
+          "transition": "Followup_Visit_Pulmonologist"
+        }
+      ]
+    },
+    "Followup_Visit_Allergist": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_allergist",
+      "direct_transition": "Dose_Due"
+    },
+    "Followup_Visit_Pulmonologist": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_visit_pulmonologist",
+      "direct_transition": "Dose_Due"
+    },
+    "Dose_Due": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_clinic_doses_left",
+            "operator": ">",
+            "value": 0
+          },
+          "transition": "Clinic_Dose"
+        },
+        {
+          "transition": "Assessment_Due"
+        }
+      ]
+    },
+    "Clinic_Dose": {
+      "type": "CallSubmodule",
+      "submodule": "pulmonology/asthma_biologic_dose",
+      "direct_transition": "Clinic_Dose_Count"
+    },
+    "Clinic_Dose_Count": {
+      "type": "Counter",
+      "attribute": "asthma_clinic_doses_left",
+      "action": "decrement",
+      "amount": 1,
+      "direct_transition": "Assessment_Due"
+    },
+    "Assessment_Due": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "And",
+            "conditions": [
+              {
+                "condition_type": "Or",
+                "conditions": [
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_bio_week",
+                    "operator": "==",
+                    "value": 16
+                  },
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_bio_week",
+                    "operator": "==",
+                    "value": 52
+                  }
+                ]
+              },
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_pa_test_scenario",
+                "operator": "==",
+                "value": "poor_response"
+              }
+            ]
+          },
+          "transition": "Skip_Poor_ACT"
+        },
+        {
+          "condition": {
+            "condition_type": "Or",
+            "conditions": [
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_bio_week",
+                "operator": "==",
+                "value": 16
+              },
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_bio_week",
+                "operator": "==",
+                "value": 52
+              }
+            ]
+          },
+          "transition": "Skip_Good_ACT"
+        },
+        {
+          "transition": "End_Followup_Visit"
+        }
+      ]
+    },
+    "Good_ACT": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82668-5",
+          "display": "Total score [ACT]"
+        }
+      ],
+      "range": {
+        "low": 20,
+        "high": 25,
+        "decimals": 0
+      },
+      "direct_transition": "Good_ACT_Rescue",
+      "remarks": [
+        "Response: ACT >= 20 (well controlled), rescue inhaler rarely used, FEV1 % predicted up from baseline."
+      ]
+    },
+    "Good_ACT_Rescue": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82672-7",
+          "display": "How often have you used your rescue inhaler or nebulizer medication (such as albuterol) during the past 4 weeks [ACT]"
+        }
+      ],
+      "range": {
+        "low": 4,
+        "high": 5,
+        "decimals": 0
+      },
+      "direct_transition": "Good_Spirometry",
+      "remarks": [
+        "ACT item 4 (1 = 3+ times a day ... 5 = not at all): rescue-medication use."
+      ]
+    },
+    "Good_Spirometry": {
+      "type": "Procedure",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "127783003",
+          "display": "Spirometry (procedure)"
+        }
+      ],
+      "direct_transition": "Skip_Good_FEV1_Pct"
+    },
+    "Good_FEV1_Pct": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "20152-5",
+          "display": "FEV1 measured/predicted"
+        }
+      ],
+      "range": {
+        "low": 80,
+        "high": 95,
+        "decimals": 0
+      },
+      "direct_transition": "Skip_Good_FEV1_FVC"
+    },
+    "Good_FEV1_FVC": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19926-5",
+          "display": "FEV1/FVC"
+        }
+      ],
+      "range": {
+        "low": 76,
+        "high": 85,
+        "decimals": 0
+      },
+      "direct_transition": "End_Followup_Visit",
+      "remarks": [
+        "Synthea records FEV1/FVC as a percent (as in its COPD module): 75 = 0.75."
+      ]
+    },
+    "Poor_ACT": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82668-5",
+          "display": "Total score [ACT]"
+        }
+      ],
+      "range": {
+        "low": 10,
+        "high": 17,
+        "decimals": 0
+      },
+      "direct_transition": "Poor_ACT_Rescue",
+      "remarks": [
+        "Uncontrolled: ACT < 20, rescue inhaler daily, FEV1 < 80% predicted, FEV1/FVC < 80%."
+      ]
+    },
+    "Poor_ACT_Rescue": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "82672-7",
+          "display": "How often have you used your rescue inhaler or nebulizer medication (such as albuterol) during the past 4 weeks [ACT]"
+        }
+      ],
+      "range": {
+        "low": 1,
+        "high": 2,
+        "decimals": 0
+      },
+      "direct_transition": "Poor_Spirometry",
+      "remarks": [
+        "ACT item 4 (1 = 3+ times a day ... 5 = not at all): rescue-medication use."
+      ]
+    },
+    "Poor_Spirometry": {
+      "type": "Procedure",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "127783003",
+          "display": "Spirometry (procedure)"
+        }
+      ],
+      "direct_transition": "Skip_Poor_FEV1_Pct"
+    },
+    "Poor_FEV1_Pct": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "20152-5",
+          "display": "FEV1 measured/predicted"
+        }
+      ],
+      "range": {
+        "low": 50,
+        "high": 75,
+        "decimals": 0
+      },
+      "direct_transition": "Skip_Poor_FEV1_FVC"
+    },
+    "Poor_FEV1_FVC": {
+      "type": "Observation",
+      "category": "exam",
+      "unit": "%",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "19926-5",
+          "display": "FEV1/FVC"
+        }
+      ],
+      "range": {
+        "low": 55,
+        "high": 75,
+        "decimals": 0
+      },
+      "direct_transition": "End_Followup_Visit",
+      "remarks": [
+        "Synthea records FEV1/FVC as a percent (as in its COPD module): 75 = 0.75."
+      ]
+    },
+    "End_Followup_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "Poor_Response_Burst_Check"
+    },
+    "Poor_Response_Burst_Check": {
+      "type": "Simple",
+      "remarks": [
+        "poor_response: exacerbations continue on the biologic."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "And",
+            "conditions": [
+              {
+                "condition_type": "Attribute",
+                "attribute": "asthma_pa_test_scenario",
+                "operator": "==",
+                "value": "poor_response"
+              },
+              {
+                "condition_type": "Or",
+                "conditions": [
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_bio_week",
+                    "operator": "==",
+                    "value": 20
+                  },
+                  {
+                    "condition_type": "Attribute",
+                    "attribute": "asthma_bio_week",
+                    "operator": "==",
+                    "value": 40
+                  }
+                ]
+              }
+            ]
+          },
+          "transition": "OnTx_Visit"
+        },
+        {
+          "transition": "Done_Check"
+        }
+      ]
+    },
+    "OnTx_Visit": {
+      "type": "Encounter",
+      "encounter_class": "urgentcare",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "702927004",
+          "display": "Urgent care clinic (environment)"
+        }
+      ],
+      "direct_transition": "OnTx_Prednisone"
+    },
+    "OnTx_Prednisone": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "312615",
+          "display": "predniSONE 20 MG Oral Tablet"
+        }
+      ],
+      "chronic": false,
+      "prescription": {
+        "dosage": {
+          "amount": 40,
+          "frequency": 1,
+          "period": 1,
+          "unit": "days",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 5,
+          "unit": "days"
+        }
+      },
+      "remarks": [
+        "Systemic corticosteroid burst: prednisone 40 mg once daily for 5 days (each burst >= 3 days, as UHC asks)."
+      ],
+      "direct_transition": "OnTx_End_Visit"
+    },
+    "OnTx_End_Visit": {
+      "type": "EncounterEnd",
+      "direct_transition": "OnTx_Course"
+    },
+    "OnTx_Course": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 5,
+        "unit": "days"
+      },
+      "direct_transition": "OnTx_Stop_Prednisone"
+    },
+    "OnTx_Stop_Prednisone": {
+      "type": "MedicationEnd",
+      "medication_order": "OnTx_Prednisone",
+      "direct_transition": "Done_Check"
+    },
+    "Done_Check": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_bio_week",
+            "operator": ">=",
+            "value": 52
+          },
+          "transition": "Terminal"
+        },
+        {
+          "transition": "Next_Interval"
+        }
+      ]
+    },
+    "Terminal": {
+      "type": "Terminal",
+      "remarks": [
+        "Back to asthma.json. The biologic and the ICS/LABA stay active (chronic). No dose records after week 52."
+      ]
+    },
+    "Scenario_no_fev1": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "no_fev1",
+      "direct_transition": "Drug_Choice"
+    },
+    "Scenario_names": {
+      "type": "SetAttribute",
+      "attribute": "asthma_pa_test_scenario",
+      "value": "names",
+      "direct_transition": "Drug_Choice"
+    },
+    "Start_Dupixent": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2375329",
+          "display": "2 ML dupilumab 150 MG/ML Auto-Injector [Dupixent]"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "Batch scenario concurrent_biologic: Dupixent 300 mg every 2 weeks still active when the new biologic starts."
+      ],
+      "direct_transition": "Route_Choice"
+    },
+    "Skip_StepUp_ACT": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "StepUp_ACT_Rescue"
+        },
+        {
+          "transition": "StepUp_ACT"
+        }
+      ]
+    },
+    "Skip_StepUp_FEV1_Pct": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Skip_StepUp_FEV1_FVC"
+        },
+        {
+          "transition": "StepUp_FEV1_Pct"
+        }
+      ]
+    },
+    "Skip_StepUp_FEV1_FVC": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Stop_Previous_ICS"
+        },
+        {
+          "transition": "StepUp_FEV1_FVC"
+        }
+      ]
+    },
+    "Skip_Candidacy_ACT": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Candidacy_ACT_Rescue"
+        },
+        {
+          "transition": "Candidacy_ACT"
+        }
+      ]
+    },
+    "Skip_Candidacy_FEV1_Pct": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Skip_Candidacy_FEV1_FVC"
+        },
+        {
+          "transition": "Candidacy_FEV1_Pct"
+        }
+      ]
+    },
+    "Skip_Candidacy_FEV1_FVC": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Skip_Candidacy_FEV1_Pre"
+        },
+        {
+          "transition": "Candidacy_FEV1_FVC"
+        }
+      ]
+    },
+    "Skip_Candidacy_FEV1_Pre": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Skip_Candidacy_FEV1_Post"
+        },
+        {
+          "transition": "Candidacy_FEV1_Pre"
+        }
+      ]
+    },
+    "Skip_Candidacy_FEV1_Post": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Candidacy_Eosinophils"
+        },
+        {
+          "transition": "Candidacy_FEV1_Post"
+        }
+      ]
+    },
+    "Skip_Good_ACT": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Good_ACT_Rescue"
+        },
+        {
+          "transition": "Good_ACT"
+        }
+      ]
+    },
+    "Skip_Good_FEV1_Pct": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Skip_Good_FEV1_FVC"
+        },
+        {
+          "transition": "Good_FEV1_Pct"
+        }
+      ]
+    },
+    "Skip_Good_FEV1_FVC": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "End_Followup_Visit"
+        },
+        {
+          "transition": "Good_FEV1_FVC"
+        }
+      ]
+    },
+    "Skip_Poor_ACT": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Poor_ACT_Rescue"
+        },
+        {
+          "transition": "Poor_ACT"
+        }
+      ]
+    },
+    "Skip_Poor_FEV1_Pct": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "Skip_Poor_FEV1_FVC"
+        },
+        {
+          "transition": "Poor_FEV1_Pct"
+        }
+      ]
+    },
+    "Skip_Poor_FEV1_FVC": {
+      "type": "Simple",
+      "remarks": [
+        "Batch scenario no_fev1: this ACT/FEV1 result is not recorded."
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "no_fev1"
+          },
+          "transition": "End_Followup_Visit"
+        },
+        {
+          "transition": "Poor_FEV1_FVC"
+        }
+      ]
+    },
+    "Dup_Order_xolair_pfs_150_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058943",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 150,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "Batch scenario names: same drug ordered again under its generic name."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Names_Check_Order_xolair_pfs_150_q4": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "names"
+          },
+          "transition": "Dup_Order_xolair_pfs_150_q4"
+        },
+        {
+          "transition": "First_Dose"
+        }
+      ]
+    },
+    "Dup_Order_xolair_pfs_225_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058943",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 225,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "Batch scenario names: same drug ordered again under its generic name."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Names_Check_Order_xolair_pfs_225_q2": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "names"
+          },
+          "transition": "Dup_Order_xolair_pfs_225_q2"
+        },
+        {
+          "transition": "First_Dose"
+        }
+      ]
+    },
+    "Dup_Order_xolair_pfs_300_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058943",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "Batch scenario names: same drug ordered again under its generic name."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Names_Check_Order_xolair_pfs_300_q2": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "names"
+          },
+          "transition": "Dup_Order_xolair_pfs_300_q2"
+        },
+        {
+          "transition": "First_Dose"
+        }
+      ]
+    },
+    "Dup_Order_xolair_pfs_300_q4": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058943",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 300,
+          "frequency": 1,
+          "period": 4,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 4,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "Batch scenario names: same drug ordered again under its generic name."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Names_Check_Order_xolair_pfs_300_q4": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "names"
+          },
+          "transition": "Dup_Order_xolair_pfs_300_q4"
+        },
+        {
+          "transition": "First_Dose"
+        }
+      ]
+    },
+    "Dup_Order_xolair_pfs_375_q2": {
+      "type": "MedicationOrder",
+      "reason": "asthma_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "2058943",
+          "display": "1 ML omalizumab 150 MG/ML Prefilled Syringe"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 375,
+          "frequency": 1,
+          "period": 2,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 2,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "Batch scenario names: same drug ordered again under its generic name."
+      ],
+      "direct_transition": "First_Dose"
+    },
+    "Names_Check_Order_xolair_pfs_375_q2": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "asthma_pa_test_scenario",
+            "operator": "==",
+            "value": "names"
+          },
+          "transition": "Dup_Order_xolair_pfs_375_q2"
+        },
+        {
+          "transition": "First_Dose"
+        }
+      ]
+    }
+  }
+}

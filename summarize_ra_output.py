@@ -4,6 +4,9 @@ The expected outcome is checked against the rule record for the patient's own dr
 (the records in the FYP repo's rule_records/ folder). Drug + payer pairs with no record are
 marked "NO RULE RECORD" so they are left out of matching for now.
 
+13 Dec 2026: updated for the new RA rule records (Cigna and Humana Cimzia, Blue Shield Commercial for all three drugs, new UHC ICD list).
+Humana renewals are MANUAL REVIEW: the Humana PDFs have one list of RA criteria and say nothing about renewal criteria.
+
 Run from the EMR_synthetic folder:   python summarize_ra_output.py output_ra/fhir
 Writes ra_patient_summary.csv next to this script.
 
@@ -25,12 +28,14 @@ INFLIX = {"1790546": "Inflectra", "213361": "Remicade"}
 PREFERRED_INFLIX = {"Inflectra"}               # BSC: Avsola, Inflectra or Renflexis
 MTX = "105585"
 RHEUM = "207RR0500X"
-RECORDS = {   # (drug, payer) -> record file name in rule_records/
-    ("Cimzia", "UHC"): "cimzia__uhc__commercial",
+RECORDS = {   # (drug, payer) -> record file name in rule_records/ (updated 13 Dec 2026 for the new RA records)
+    ("Cimzia", "UHC"): "cimzia__uhc__commercial", ("Cimzia", "Cigna"): "cimzia__cigna__commercial",
+    ("Cimzia", "Humana"): "cimzia__humana__medicare", ("Cimzia", "BSC Commercial"): "cimzia__blue_shield_ca__commercial",
     ("Orencia", "UHC"): "orencia__uhc__commercial", ("Orencia", "Cigna"): "orencia__cigna__commercial",
-    ("Orencia", "Humana"): "orencia__humana__medicare",
+    ("Orencia", "Humana"): "orencia__humana__medicare", ("Orencia", "BSC Commercial"): "orencia__blue_shield_ca__commercial",
     ("Simponi Aria", "UHC"): "simponi_aria__uhc__commercial", ("Simponi Aria", "Cigna"): "simponi_aria__cigna__commercial",
-    ("Simponi Aria", "Humana"): "simponi_aria__humana__medicare", ("Simponi Aria", "Medi-Cal"): "simponi_aria__bsca__medicaid",
+    ("Simponi Aria", "Humana"): "simponi_aria__humana__medicare", ("Simponi Aria", "BSC Commercial"): "simponi_aria__blue_shield_ca__commercial",
+    ("Simponi Aria", "Medi-Cal"): "simponi_aria__bsca__medicaid",     # old record, still the only Medi-Cal one
 }
 d = lambda s: date.fromisoformat(s[:10])
 
@@ -133,13 +138,28 @@ for f in sorted(glob.glob(os.path.join(FOLDER, "*.json"))):
         dose_ok = kg is not None and dq <= 2 * kg and (gaps[:1] == [28]) and all(g >= 56 for g in gaps[1:])
         dose_txt = f"{dq:g} mg (<= 2 mg/kg = {2 * kg:.0f} mg)" if kg else f"{dq:g} mg"
     else:
-        dose_ok = admins[:3] and gaps[:2] == [14, 14] and dq in (400, 200)
-        dose_txt = f"{dq:g} mg, loading 0/2/4 wk {'yes' if gaps[:2] == [14, 14] else 'no'}"
+        # Cigna / Blue Shield PDFs + FDA label: 400 mg at weeks 0, 2, 4, then 200 mg every 2 weeks
+        # or 400 mg not more often than every 4 weeks.
+        given_mg = [x[1] for x in sorted(
+            (d(r.get("effectiveDateTime") or r["effectivePeriod"]["start"]), (r.get("dosage") or {}).get("dose", {}).get("value"))
+            for r in R if r["resourceType"] == "MedicationAdministration" and code(r) == c0)]
+        load_ok = all(x == 400 for x in given_mg[:3] if x is not None)
+        gap_need = 28 if dq == 400 else 14
+        dose_ok = bool(admins[:3]) and gaps[:2] == [14, 14] and dq in (400, 200) and load_ok \
+            and all(g >= gap_need for g in gaps[2:])
+        dose_txt = (f"{dq:g} mg, loading 0/2/4 wk (400 mg each) {'yes' if gaps[:2] == [14, 14] and load_ok else 'no'}, "
+                    f"later doses at least {gap_need} days apart {'yes' if all(g >= gap_need for g in gaps[2:]) else 'no'}")
 
     pk = payer_key(payer)
     rec = RECORDS.get((drug, pk))
-    fails, manual, notes = [], [], []
+    fails, manual, notes, review = [], [], [], []
     need = lambda ok, why: None if ok else fails.append(why)
+
+    def need_rheum():
+        """All RA policies say 'prescribed by OR IN CONSULTATION WITH a rheumatologist'. A chart cannot show a consultation, so a
+        non-rheumatologist prescriber is manual review (not a fail)."""
+        if not rheum:
+            review.append("prescriber is not a listed rheumatologist (policy allows 'in consultation with', which a chart cannot show)")
     dmard_any_3m = mtx_days >= 90 or mtx_intol
     dmard_max_3m = mtx_maxdose_days >= 90 or mtx_intol
     prior_bio_3m = inf_trial_days >= 90
@@ -153,48 +173,64 @@ for f in sorted(glob.glob(os.path.join(FOLDER, "*.json"))):
             need(not inf_active, "concurrent immunomodulator (infliximab still active)")
             need(dose_ok, "dosing not per FDA label: " + dose_txt)
             if drug != "Orencia":           # supporting-only for Orencia
-                need(rheum, "prescriber not rheumatologist")
+                need_rheum()
             if drug == "Cimzia":
                 manual.append("prescriber attestation: patient unable to self-administer")
-            if icd and not any(c.startswith("M05") for c in icd):
-                notes.append(f"chart ICD {'/'.join(icd)} not in record's ICD list (record list was cut at 20 M05 codes: run fix_uhc_ra_icd10.py)")
         elif pk == "Cigna":
-            need(age > 18, "age <= 18")
+            need(age >= 18 if drug == "Cimzia" else age > 18, "age under the policy minimum")
             need(dmard_any_3m or prior_bio_3m, "no 3-month DMARD trial and no 3-month prior biologic")
-            need(rheum, "prescriber not rheumatologist")
+            need_rheum()
             need(dose_ok, "dosing not per label: " + dose_txt)
             need(not inf_active, "concurrent biologic (infliximab still active)")
         elif pk == "Humana":
             need(active_ra, "RA not moderately-severely active")
             need(age >= 18, "age < 18")
             need(not inf_active, "concurrent biologic (Remicade still active)")
-            if drug == "Orencia":
-                need(bool(inf), "no prior Remicade/Inflectra/infliximab/Simponi Aria")
+            if drug in ("Orencia", "Cimzia"):
+                # Part B path = prior infliximab / Simponi Aria. Part D path (two of Humira/Enbrel/Rinvoq) never occurs in the generated charts.
+                need(bool(inf), "no prior Remicade/Inflectra/infliximab/Simponi Aria (Part B) and no two of Humira/Enbrel/Rinvoq (Part D)")
             else:
                 need(bool(mtx) or mtx_intol, "no prior DMARD")
                 need(mtx_active or mtx_intol, "not on concomitant methotrexate")
-        elif pk == "Medi-Cal":
-            need(rheum, "prescriber not rheumatologist")
+        elif pk in ("Medi-Cal", "BSC Commercial"):
+            if drug == "Cimzia" and pk == "BSC Commercial":
+                need(age >= 18, "age under 18 (FDA label: RA is an adult indication)")
+            need_rheum()
             need(bool(mtx) or mtx_intol, "no methotrexate trial")
             need(bool(set(inf_names) & PREFERRED_INFLIX), "no preferred infliximab (Avsola/Inflectra/Renflexis)")
             need(not inf_active, "concurrent immunomodulator (infliximab still active)")
             need(dose_ok, "dosing not per label: " + dose_txt)
-        expected = "FAIL: " + "; ".join(fails) if fails else "pass"
+        if fails:
+            expected = "FAIL: " + "; ".join(fails)
+        elif review:
+            expected = "MANUAL REVIEW: " + "; ".join(review)
+        else:
+            expected = "pass"
 
     responded = cdai_a is not None and cdai_b is not None and cdai_a < cdai_b and cdai_a <= 22
     if rec is None:
         cont = "NO RULE RECORD"
     else:
         cf = []
-        if not responded:
+        if not responded and pk != "Humana":      # Humana's policy has no response criterion for RA
             cf.append("no positive response (CDAI)")
         if inf_active:
             cf.append("concurrent infliximab")
+        if pk != "Humana" and not dose_ok:        # every non-Humana record has a dosing rule that also applies at renewal
+            cf.append("dosing not per label: " + dose_txt)
         if pk == "Cigna" and months_on < 6:
             cf.append("< 6 months on therapy")
         if pk == "Humana" and drug == "Simponi Aria" and not (mtx_active or mtx_intol):
             cf.append("not on concomitant methotrexate")
-        cont = "FAIL: " + "; ".join(cf) if cf else "pass"
+        if pk == "Humana":
+            # Humana has no renewal criteria: a renewal is judged on the same list as the first request (prior therapy, exclusions, methotrexate)
+            cf += [f for f in fails if not f.startswith(("RA not moderately", "concurrent biologic"))]
+        if cf:
+            cont = "FAIL: " + "; ".join(cf)
+        elif pk == "Humana":
+            cont = "MANUAL REVIEW: Humana RA policy has no renewal criteria and does not say when 'moderately to severely active' is measured at a renewal"
+        else:
+            cont = "pass"
 
     chart_flags = []
     if not inf:

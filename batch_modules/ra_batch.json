@@ -1,0 +1,636 @@
+{
+  "name": "RA batch (extra matcher test cases, Cimzia + Humana Part D)",
+  "remarks": [
+    "Rheumatoid arthritis (RA) is a chronic condition where joints and other organs are ",
+    "attacked by the body's own immune system. RA is treated aggressively and about 75% ",
+    "of cases go into remission within 5 years.",
+    "Information on treatment, prevalence, and incidence of specific arthritis types from the CDC: ",
+    "http://www.cdc.gov/arthritis/basics/types.html",
+    "Overall prevalence of arthritis: ",
+    "http://www.cdc.gov/arthritis/data_statistics/national-statistics.html",
+    "--- LOCAL PATCH (see rheumatology/ra_biologic_escalation.json) ---",
+    "1) End_DMARD non-remission branch routes through RA_Biologic_Escalation_Call before Living_With_RA. No other logic was changed.",
+    "2) DATA-GENERATION SETTINGS (not epidemiologically realistic): Initial = 100% RA incidence (stock 1%); End_DMARD = 0% remission / 100% escalation (stock 75% / 25%).",
+    "   To restore stock behavior: Initial -> 0.01 Delay_Until_Arthritis / 0.99 Terminal; End_DMARD -> 0.75 RA_Ends / 0.25 RA_Biologic_Escalation_Call.",
+    "3) Not changed: the pre-1990 corticosteroid-first path (no DMARD, no biologic) and its 20% remission split.",
+    "--- RA-PA v3 (2026-11) ---",
+    "4) Rheumatoid_Arthritis ConditionOnset stores attribute ra_condition (used as the reason by the add-on).",
+    "5) CDAI (LOINC 75847-4) at diagnosis and at the 12-week methotrexate visit.",
+    "6) Methotrexate has a dose: 7.5 mg weekly, raised to 20 mg weekly at 12 weeks (new order). Total MTX time still 40-60 months.",
+    "7) The escalation branch no longer stops methotrexate; the add-on decides.",
+    "8) RA_PA_Scenario_Dice picks the test scenario (attribute ra_pa_test_scenario).",
+    "--- EXTRA BATCH (copy, run with -d batch_modules -m ra_batch): onset age 62-68 so the patient is Medicare age at the biologic request; scenario forced to pass; calls rheumatology/ra_batch_escalation ---"
+  ],
+  "states": {
+    "Initial": {
+      "type": "Initial",
+      "remarks": [
+        "======================================================================",
+        " INCIDENCE                                                            ",
+        "======================================================================",
+        " | Arthritis Type | Prevalence | Ratio F:M | ",
+        " ------------------------------------------- ",
+        " | Rheumatoid     |   0.01000  |    1:1    | ",
+        " ------------------------------------------- "
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 1.0,
+          "transition": "Delay_Until_Arthritis"
+        },
+        {
+          "distribution": 0.0,
+          "transition": "Terminal"
+        }
+      ]
+    },
+    "Delay_Until_Arthritis": {
+      "type": "Delay",
+      "range": {
+        "low": 62,
+        "high": 68,
+        "unit": "years"
+      },
+      "direct_transition": "RA_Symptom1"
+    },
+    "RA_Symptom1": {
+      "type": "Symptom",
+      "symptom": "Joint Pain",
+      "range": {
+        "low": 0,
+        "high": 50
+      },
+      "direct_transition": "RA_Symptom2"
+    },
+    "RA_Symptom2": {
+      "type": "Symptom",
+      "symptom": "Joint Stiffness",
+      "range": {
+        "low": 0,
+        "high": 50
+      },
+      "direct_transition": "RA_Symptom3"
+    },
+    "RA_Symptom3": {
+      "type": "Symptom",
+      "symptom": "Joint Swelling",
+      "range": {
+        "low": 0,
+        "high": 50
+      },
+      "direct_transition": "RA_Symptom4"
+    },
+    "RA_Symptom4": {
+      "type": "Symptom",
+      "symptom": "Fatigue",
+      "range": {
+        "low": 0,
+        "high": 20
+      },
+      "direct_transition": "RA_Symptom5"
+    },
+    "RA_Symptom5": {
+      "type": "Symptom",
+      "symptom": "Fever",
+      "range": {
+        "low": 0,
+        "high": 20
+      },
+      "direct_transition": "Rheumatoid_Arthritis"
+    },
+    "Rheumatoid_Arthritis": {
+      "type": "ConditionOnset",
+      "remarks": [
+        "======================================================================",
+        " RHEUMATOID ARTHRITIS                                                 ",
+        "======================================================================",
+        "Source: http://www.cdc.gov/arthritis/basics/rheumatoid.htm"
+      ],
+      "target_encounter": "RA_Diagnosis",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "69896004",
+          "display": "Rheumatoid arthritis (disorder)"
+        }
+      ],
+      "direct_transition": "RA_Diagnosis",
+      "assign_to_attribute": "ra_condition"
+    },
+    "RA_Diagnosis": {
+      "type": "Encounter",
+      "encounter_class": "ambulatory",
+      "reason": "Rheumatoid_Arthritis",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "185347001",
+          "display": "Encounter for problem (procedure)"
+        }
+      ],
+      "direct_transition": "RA_Baseline_CDAI"
+    },
+    "RA_Baseline_CDAI": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "75847-4",
+          "display": "Clinical disease activity index [CDAI]"
+        }
+      ],
+      "range": {
+        "low": 23,
+        "high": 45,
+        "decimals": 1
+      },
+      "direct_transition": "RA_CarePlan",
+      "remarks": [
+        "[RA-PA v3] Baseline disease activity at diagnosis. CDAI >22 = high activity (bands: remission <=2.8, low 2.9-10, moderate 10.1-22, high >22)."
+      ]
+    },
+    "RA_CarePlan": {
+      "type": "CarePlanStart",
+      "assign_to_attribute": "ra_careplan",
+      "reason": "Rheumatoid_Arthritis",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "408869004",
+          "display": "Musculoskeletal care (regime/therapy)"
+        }
+      ],
+      "activities": [
+        {
+          "system": "SNOMED-CT",
+          "code": "183301007",
+          "display": "Physical exercises (regime/therapy)"
+        },
+        {
+          "system": "SNOMED-CT",
+          "code": "229580007",
+          "display": "Ice therapy (procedure)"
+        },
+        {
+          "system": "SNOMED-CT",
+          "code": "226234005",
+          "display": "Healthy diet (finding)"
+        }
+      ],
+      "direct_transition": "RA_Nonopioid_Pain_Medication"
+    },
+    "RA_Nonopioid_Pain_Medication": {
+      "type": "MedicationOrder",
+      "reason": "Rheumatoid_Arthritis",
+      "remarks": [
+        "A stronger NSAID pain reliever than the basic Aleve."
+      ],
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "198014",
+          "display": "Naproxen 500 MG Oral Tablet"
+        }
+      ],
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Date",
+            "operator": ">=",
+            "year": 1990
+          },
+          "transition": "DMARD",
+          "remarks": [
+            "Aggressive treatment using DMARDs didn't start until the 1990's."
+          ]
+        },
+        {
+          "transition": "Corticosteroid"
+        }
+      ]
+    },
+    "DMARD": {
+      "type": "MedicationOrder",
+      "reason": "Rheumatoid_Arthritis",
+      "remarks": [
+        "Disease-Modifying Anti-Rheumatic Drugs (DMARDs) inhibit or halt the progression ",
+        "of rheumatoid arthritis. Although there are side effects, prompt treatment with DMARDs ",
+        "can put RA into remission before more serious damage occurs. Typical treatment with ",
+        "DMARDs is 40-50 months. See: https://www.ncbi.nlm.nih.gov/pubmed/10813279",
+        "[RA-PA v3] Starting dose 7.5 mg once weekly (methotrexate RA label starting dose); titrated at ~12 weeks."
+      ],
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "105585",
+          "display": "Methotrexate 2.5 MG Oral Tablet"
+        }
+      ],
+      "direct_transition": "Encounter_Ends_After_DMARD",
+      "prescription": {
+        "dosage": {
+          "amount": 7.5,
+          "frequency": 1,
+          "period": 1,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 12,
+          "unit": "weeks"
+        }
+      },
+      "chronic": true
+    },
+    "Encounter_Ends_After_DMARD": {
+      "type": "EncounterEnd",
+      "direct_transition": "DMARD_Treatment_Period"
+    },
+    "DMARD_Treatment_Period": {
+      "type": "Delay",
+      "exact": {
+        "quantity": 12,
+        "unit": "weeks"
+      },
+      "direct_transition": "DMARD_Titration_Visit",
+      "remarks": [
+        "[RA-PA v3] Was one 40-60 month delay. Now 12 weeks on the starting dose, a titration visit, then 37-57 months (same 40-60 month total)."
+      ]
+    },
+    "End_DMARD": {
+      "type": "Simple",
+      "remarks": [
+        "[RA-PA v3] Was a MedicationEnd. Patients who escalate now KEEP methotrexate (it is continued alongside the biologic, as the infliximab and Simponi Aria labels expect). Only the remission branch stops it.",
+        "Distribution kept from the local patch: 0% remission / 100% escalation (stock 75% / 25%)."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.0,
+          "transition": "End_DMARD_Remission"
+        },
+        {
+          "distribution": 1.0,
+          "transition": "RA_Biologic_Escalation_Call"
+        }
+      ]
+    },
+    "Corticosteroid": {
+      "type": "MedicationOrder",
+      "reason": "Rheumatoid_Arthritis",
+      "remarks": [
+        "When introduced in higher levels than those produced by the body, corticosteroids ",
+        "inhibit inflammation. However, doctors prefer to use these for as short a time period ",
+        "as possible to avoid dangerous side effects."
+      ],
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "312615",
+          "display": "predniSONE 20 MG Oral Tablet"
+        }
+      ],
+      "direct_transition": "Encounter_Ends_After_Corticosteroids"
+    },
+    "Encounter_Ends_After_Corticosteroids": {
+      "type": "EncounterEnd",
+      "direct_transition": "Corticosteroid_Treatment"
+    },
+    "Corticosteroid_Treatment": {
+      "type": "Delay",
+      "range": {
+        "low": 2,
+        "high": 4,
+        "unit": "weeks"
+      },
+      "direct_transition": "End_Corticosteroid"
+    },
+    "End_Corticosteroid": {
+      "type": "MedicationEnd",
+      "medication_order": "Corticosteroid",
+      "distributed_transition": [
+        {
+          "distribution": 0.2,
+          "transition": "RA_Ends",
+          "remarks": [
+            "Although treatment with DMARDs is far more successful, some patients with mild ",
+            "RA can go into remission after only basic treatment."
+          ]
+        },
+        {
+          "distribution": 0.8,
+          "transition": "Living_With_RA"
+        }
+      ]
+    },
+    "Living_With_RA": {
+      "type": "Delay",
+      "range": {
+        "low": 3,
+        "high": 15,
+        "unit": "years"
+      },
+      "remarks": [
+        "About 25% of severe RA cases result in total joint replacement. Source: ",
+        "http://www.uptodate.com/contents/total-joint-replacement-for-severe-rheumatoid-arthritis"
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 0.125,
+          "transition": "Setup_Knee_Replacement"
+        },
+        {
+          "distribution": 0.125,
+          "transition": "Setup_Hip_Replacement"
+        },
+        {
+          "distribution": 0.75,
+          "transition": "Terminal"
+        }
+      ]
+    },
+    "Setup_Knee_Replacement": {
+      "type": "SetAttribute",
+      "attribute": "joint_replacement",
+      "value": "knee",
+      "direct_transition": "Terminal"
+    },
+    "Setup_Hip_Replacement": {
+      "type": "SetAttribute",
+      "attribute": "joint_replacement",
+      "value": "hip",
+      "direct_transition": "Terminal"
+    },
+    "RA_Ends": {
+      "type": "ConditionEnd",
+      "condition_onset": "Rheumatoid_Arthritis",
+      "direct_transition": "End_RA_CarePlan"
+    },
+    "End_RA_CarePlan": {
+      "type": "CarePlanEnd",
+      "careplan": "RA_CarePlan",
+      "direct_transition": "End_RA_Nonopioid"
+    },
+    "End_RA_Nonopioid": {
+      "type": "MedicationEnd",
+      "medication_order": "RA_Nonopioid_Pain_Medication",
+      "direct_transition": "RA_Symptom1_Ends"
+    },
+    "RA_Symptom1_Ends": {
+      "type": "Symptom",
+      "symptom": "Joint Pain",
+      "exact": {
+        "quantity": 0
+      },
+      "direct_transition": "RA_Symptom2_Ends"
+    },
+    "RA_Symptom2_Ends": {
+      "type": "Symptom",
+      "symptom": "Joint Stiffness",
+      "exact": {
+        "quantity": 0
+      },
+      "direct_transition": "RA_Symptom3_Ends"
+    },
+    "RA_Symptom3_Ends": {
+      "type": "Symptom",
+      "symptom": "Joint Swelling",
+      "exact": {
+        "quantity": 0
+      },
+      "direct_transition": "RA_Symptom4_Ends"
+    },
+    "RA_Symptom4_Ends": {
+      "type": "Symptom",
+      "symptom": "Fatigue",
+      "exact": {
+        "quantity": 0
+      },
+      "direct_transition": "RA_Symptom5_Ends"
+    },
+    "RA_Symptom5_Ends": {
+      "type": "Symptom",
+      "symptom": "Fever",
+      "exact": {
+        "quantity": 0
+      },
+      "direct_transition": "Terminal"
+    },
+    "Terminal": {
+      "type": "Terminal"
+    },
+    "RA_Biologic_Escalation_Call": {
+      "type": "CallSubmodule",
+      "submodule": "rheumatology/ra_batch_escalation",
+      "direct_transition": "Living_With_RA"
+    },
+    "DMARD_Titration_Visit": {
+      "type": "Encounter",
+      "encounter_class": "ambulatory",
+      "reason": "ra_condition",
+      "codes": [
+        {
+          "system": "SNOMED-CT",
+          "code": "185389009",
+          "display": "Follow-up visit (procedure)"
+        }
+      ],
+      "direct_transition": "Titration_CDAI",
+      "remarks": [
+        "[RA-PA v3] Methotrexate follow-up: still active after 12 weeks, dose raised."
+      ]
+    },
+    "Titration_CDAI": {
+      "type": "Observation",
+      "category": "survey",
+      "unit": "{score}",
+      "codes": [
+        {
+          "system": "LOINC",
+          "code": "75847-4",
+          "display": "Clinical disease activity index [CDAI]"
+        }
+      ],
+      "range": {
+        "low": 18,
+        "high": 35,
+        "decimals": 1
+      },
+      "direct_transition": "End_DMARD_Starting_Dose",
+      "remarks": [
+        "[RA-PA v3] Still moderate-to-high activity at 12 weeks."
+      ]
+    },
+    "End_DMARD_Starting_Dose": {
+      "type": "MedicationEnd",
+      "medication_order": "DMARD",
+      "remarks": [
+        "[RA-PA v3] Starting-dose order closed (dose change). No reason given, so Synthea writes its default 'Drug treatment stopped - medical advice'."
+      ],
+      "direct_transition": "RA_PA_Scenario_Dice"
+    },
+    "RA_PA_Scenario_Dice": {
+      "type": "Simple",
+      "remarks": [
+        "[RA-PA v4] TEST SCENARIO for the prior-auth matcher (data-generation setting, not epidemiology).",
+        " pass                 70%: chart should meet the RA criteria",
+        " no_infliximab         5%: infliximab step skipped (fails 'tried infliximab / TNF first' rules)",
+        " combo_not_stopped     5%: infliximab order left active when the new biologic starts (fails combination exclusion)",
+        " poor_response         5%: follow-up CDAI/CRP/ESR stay high (fails continuation 'positive response')",
+        " no_mtx_no_reason      5%: Simponi Aria with methotrexate stopped and no intolerance recorded (fails concomitant-MTX rules)",
+        " mtx_not_max_dose      5%: methotrexate never raised above 7.5 mg (fails 'trial at maximum dose')",
+        " non_rheum_prescriber  5%: the biologic is ordered at a general-practice visit (fails 'prescribed by a rheumatologist')",
+        "Stored in attribute ra_pa_test_scenario (internal only - not exported to FHIR)."
+      ],
+      "distributed_transition": [
+        {
+          "distribution": 1.0,
+          "transition": "Scenario_pass"
+        }
+      ]
+    },
+    "Scenario_pass": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "pass",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Scenario_no_infliximab": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "no_infliximab",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Scenario_combo_not_stopped": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "combo_not_stopped",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Scenario_poor_response": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "poor_response",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Scenario_no_mtx_no_reason": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "no_mtx_no_reason",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Scenario_mtx_not_max_dose": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "mtx_not_max_dose",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Scenario_non_rheum_prescriber": {
+      "type": "SetAttribute",
+      "attribute": "ra_pa_test_scenario",
+      "value": "non_rheum_prescriber",
+      "direct_transition": "Titration_Dose_Choice"
+    },
+    "Titration_Dose_Choice": {
+      "type": "Simple",
+      "conditional_transition": [
+        {
+          "condition": {
+            "condition_type": "Attribute",
+            "attribute": "ra_pa_test_scenario",
+            "operator": "==",
+            "value": "mtx_not_max_dose"
+          },
+          "transition": "DMARD_Stay_Starting_Dose"
+        },
+        {
+          "transition": "DMARD_Max_Dose"
+        }
+      ]
+    },
+    "DMARD_Max_Dose": {
+      "type": "MedicationOrder",
+      "reason": "ra_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "105585",
+          "display": "Methotrexate 2.5 MG Oral Tablet"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 20,
+          "frequency": 1,
+          "period": 1,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 12,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "[RA-PA v3] 20 mg once weekly = top of the usual RA range (label: doses above 20 mg/week raise serious adverse reactions). This is the 'maximum dose' that step-therapy rules ask about."
+      ],
+      "direct_transition": "Encounter_Ends_After_Titration"
+    },
+    "DMARD_Stay_Starting_Dose": {
+      "type": "MedicationOrder",
+      "reason": "ra_condition",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "105585",
+          "display": "Methotrexate 2.5 MG Oral Tablet"
+        }
+      ],
+      "chronic": true,
+      "prescription": {
+        "dosage": {
+          "amount": 7.5,
+          "frequency": 1,
+          "period": 1,
+          "unit": "weeks",
+          "dose_unit": "mg"
+        },
+        "duration": {
+          "quantity": 12,
+          "unit": "weeks"
+        }
+      },
+      "remarks": [
+        "[RA-PA v3] Test scenario mtx_not_max_dose: stays at 7.5 mg weekly."
+      ],
+      "direct_transition": "Encounter_Ends_After_Titration"
+    },
+    "Encounter_Ends_After_Titration": {
+      "type": "EncounterEnd",
+      "direct_transition": "DMARD_Maintenance_Period"
+    },
+    "DMARD_Maintenance_Period": {
+      "type": "Delay",
+      "range": {
+        "low": 37,
+        "high": 57,
+        "unit": "months"
+      },
+      "direct_transition": "End_DMARD"
+    },
+    "End_DMARD_Remission": {
+      "type": "MedicationEnd",
+      "codes": [
+        {
+          "system": "RxNorm",
+          "code": "105585",
+          "display": "Methotrexate 2.5 MG Oral Tablet"
+        }
+      ],
+      "direct_transition": "RA_Ends"
+    }
+  },
+  "gmf_version": 1
+}

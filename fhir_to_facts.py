@@ -36,7 +36,7 @@ ASTHMA_BIOLOGICS = {"1657212": ("Xolair", "vial (clinic)"), "2058946": ("Xolair"
                     "2587800": ("Tezspire", "vial (clinic)"), "2587806": ("Tezspire", "prefilled syringe"),
                     "2628923": ("Tezspire", "pen")}
 INFLIXIMAB = {"1790546": "Inflectra", "213361": "Remicade"}
-OTHER_ASTHMA_BIOLOGICS = {"1720606": "Nucala"}
+OTHER_ASTHMA_BIOLOGICS = {"1720606": "Nucala", "2375329": "Dupixent"}
 ALL_BIOLOGICS = {**RA_BIOLOGICS, **{k: v[0] for k, v in ASTHMA_BIOLOGICS.items()},
                  **INFLIXIMAB, **OTHER_ASTHMA_BIOLOGICS}
 METHOTREXATE, NAPROXEN, PREDNISONE = "105585", "198014", "312615"
