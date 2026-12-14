@@ -186,9 +186,13 @@ for f in sorted(glob.glob(os.path.join(FOLDER, "*.json"))):
             need(active_ra, "RA not moderately-severely active")
             need(age >= 18, "age < 18")
             need(not inf_active, "concurrent biologic (Remicade still active)")
-            if drug in ("Orencia", "Cimzia"):
-                # Part B path = prior infliximab / Simponi Aria. Part D path (two of Humira/Enbrel/Rinvoq) never occurs in the generated charts.
-                need(bool(inf), "no prior Remicade/Inflectra/infliximab/Simponi Aria (Part B) and no two of Humira/Enbrel/Rinvoq (Part D)")
+            if drug == "Orencia":
+                need(bool(inf), "no prior Remicade/Inflectra/infliximab/Simponi Aria")
+            elif drug == "Cimzia":
+                if not inf:
+                    fails.append("no prior Remicade/Inflectra/infliximab/Simponi Aria (Part B) and no two of Humira/Enbrel/Rinvoq (Part D)")
+                else:
+                    review.append("the policy has a Part D route (two of Humira/Enbrel/Rinvoq) and a Part B route; the chart meets only the Part B route and does not say which type the request is")
             else:
                 need(bool(mtx) or mtx_intol, "no prior DMARD")
                 need(mtx_active or mtx_intol, "not on concomitant methotrexate")
