@@ -36,6 +36,15 @@ from datetime import date
 
 FOLDER = sys.argv[1] if len(sys.argv) > 1 else "output/fhir"
 XOLAIR = {"1657212": "Xolair vial (clinic)", "2058946": "Xolair prefilled syringe"}
+# Order codes the UHC Xolair policy covers (prefilled syringe or auto-injector, any strength, brand or generic name).
+# Same list as record_product_limits in sakina_matcher/vocab/vocab.json; names are as shown on RxNav (NLM).
+XOLAIR_COVERED = {"2058943": "omalizumab 150 MG/ML prefilled syringe (generic)", "2058946": "Xolair 150 MG prefilled syringe",
+                  "2058949": "omalizumab 75 mg prefilled syringe (generic)", "2058950": "Xolair 75 MG prefilled syringe",
+                  "2663917": "omalizumab 300 mg prefilled syringe (generic)", "2663918": "Xolair 300 MG prefilled syringe",
+                  "2673760": "omalizumab 150 mg auto-injector (generic)", "2673761": "Xolair 150 MG auto-injector",
+                  "2673762": "omalizumab 75 mg auto-injector (generic)", "2673763": "Xolair 75 MG auto-injector",
+                  "2663920": "omalizumab 300 mg auto-injector (generic)", "2663923": "Xolair 300 MG auto-injector"}
+XOLAIR.update(XOLAIR_COVERED)   # so a chart ordering any of these is recognised as a Xolair chart
 TEZSPIRE = {"2587800": "Tezspire vial (clinic)", "2587806": "Tezspire prefilled syringe", "2628923": "Tezspire pen"}
 OTHER_BIOLOGICS = {"1720606": "Nucala"}
 SPECIALIST_CODES = {"207K00000X", "207RP1001X"}
@@ -55,9 +64,6 @@ def course_days(r):
     sd = (r.get("dispenseRequest") or {}).get("expectedSupplyDuration")
     if sd and sd.get("value") is not None:
         return sd["value"] * mult.get(sd.get("code") or sd.get("unit"), 1)
-    vp = (r.get("dispenseRequest") or {}).get("validityPeriod") or {}
-    if vp.get("start") and vp.get("end"):
-        return (d(vp["end"]) - d(vp["start"])).days
     rep = ((r.get("dosageInstruction") or [{}])[0].get("timing") or {}).get("repeat") or {}
     bd = rep.get("boundsDuration")
     if bd and bd.get("value") is not None:
@@ -177,7 +183,7 @@ for f in sorted(glob.glob(os.path.join(FOLDER, "*.json"))):
     high_ics_3m = ics_laba_days >= 90                    # high-dose ICS + LABA for >= 3 months
     any_ics_3m = max([(t0 - d(r["authoredOn"])).days for r in mrs if code(r) in (ADVAIR_250, ADVAIR_500)] or [-1]) >= 90   # Cigna: medium or high dose
     # steroid products the matcher has no dose for (e.g. budesonide nebuliser): the dose cannot be read -> manual review, not a fail
-    KNOWN_ICS = {ADVAIR_500, ADVAIR_250}         
+    KNOWN_ICS = {ADVAIR_500, ADVAIR_250}                    # only products whose label fixes the daily dose; every other steroid product = manual review
     ICS_WORDS = ("budesonide", "fluticasone", "beclomethasone", "mometasone", "ciclesonide", "flunisolide", "flovent", "pulmicort", "qvar")
     def med_display(r):
         c = r.get("medicationCodeableConcept") or meds[r["medicationReference"]["reference"]]["code"]
@@ -261,7 +267,7 @@ for f in sorted(glob.glob(os.path.join(FOLDER, "*.json"))):
     elif drug == "Xolair":
         record = f"xolair__{pk.lower()}"
         if pk == "UHC":
-            if c0 != "2058946":
+            if c0 not in XOLAIR_COVERED:
                 record = "NO RULE RECORD (UHC Xolair record covers prefilled syringe/autoinjector only)"
             else:
                 need(mod_sev, "dx not moderate-severe persistent")
@@ -384,7 +390,7 @@ for f in sorted(glob.glob(os.path.join(FOLDER, "*.json"))):
         notes.append("follow-up < 1 year (run ended)")
     if "self" not in product and drug == "Tezspire" and pk in ("Humana", "Cigna") and len(admin_dates) <= 1:
         notes.append("home doses not recorded (pharmacy route)")
-    if drug == "Xolair" and c0 == "2058946" and len(admin_dates) <= 3:
+    if drug == "Xolair" and c0 in XOLAIR_COVERED and len(admin_dates) <= 3:
         notes.append("home doses not recorded (pharmacy route)")
 
     chart_flags = []
